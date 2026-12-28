@@ -594,16 +594,18 @@ class JciHitachiAWSMqttConnection:
                 self._mqtt_events.device_status[thing_name] = JciHitachiAWSStatus(
                     payload
                 )
-                self._mqtt_events.device_status_event[thing_name].set()
+                if thing_name in self._mqtt_events.device_status_event:
+                    self._mqtt_events.device_status_event[thing_name].set()
             elif split_topic[2] == "registration" and split_topic[3] == "response":
                 self._mqtt_events.device_support[thing_name] = (
                     JciHitachiAWSStatusSupport(payload)
                 )
-                self._mqtt_events.device_support_event[thing_name].set()
+                if thing_name in self._mqtt_events.device_support_event:
+                    self._mqtt_events.device_support_event[thing_name].set()
             elif split_topic[2] == "control" and split_topic[3] == "response":
-                self._mqtt_events.device_control[thing_name] = payload
-                if event := self._mqtt_events.device_control_event.get(thing_name):
-                    event.set()
+                if thing_name in self._mqtt_events.device_control_event:
+                    self._mqtt_events.device_control[thing_name] = payload
+                    self._mqtt_events.device_control_event[thing_name].set()
 
     def _on_update_named_shadow_accepted(self, response):
         try:

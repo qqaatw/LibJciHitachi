@@ -1,6 +1,10 @@
 from functools import lru_cache
 
 
+def _is_strict_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 class JciHitachiStatus:  # pragma: no cover
     idx = {}
 
@@ -2211,8 +2215,8 @@ class JciHitachiAWSStatus:
                     not in STATUS_DICT[device_type][status_name]["id2str"]
                 ):
                     is_valid = False
-                elif status_name == "TemperatureSettingPrecise" and (
-                    isinstance(status_value, bool) or not isinstance(status_value, int)
+                elif status_name == "TemperatureSettingPrecise" and not _is_strict_int(
+                    status_value
                 ):
                     is_valid = False
 
@@ -2221,11 +2225,8 @@ class JciHitachiAWSStatus:
             if status_name == "TemperatureSettingPrecise":
                 min_temp_precise = support_code.min_temp_precise
                 max_temp_precise = support_code.max_temp_precise
-                if (
-                    isinstance(min_temp_precise, int)
-                    and not isinstance(min_temp_precise, bool)
-                    and isinstance(max_temp_precise, int)
-                    and not isinstance(max_temp_precise, bool)
+                if _is_strict_int(min_temp_precise) and _is_strict_int(
+                    max_temp_precise
                 ):
                     if not (min_temp_precise <= status_value <= max_temp_precise):
                         is_valid = False
@@ -2293,10 +2294,13 @@ class JciHitachiAWSStatusSupport:
                 else 16
             )
             if "TemperatureSettingPrecise" in status:
-                status["max_temp_precise"] = status["TemperatureSettingPrecise"] & 255
-                status["min_temp_precise"] = (
-                    status["TemperatureSettingPrecise"] >> 8 & 255
-                )
+                val = status["TemperatureSettingPrecise"]
+                if _is_strict_int(val) and val > 0:
+                    max_temp_precise = val & 255
+                    min_temp_precise = val >> 8 & 255
+                    if min_temp_precise <= max_temp_precise:
+                        status["max_temp_precise"] = max_temp_precise
+                        status["min_temp_precise"] = min_temp_precise
         elif status["DeviceType"] == "DH":
             status["max_humidity"] = (
                 status["HumiditySetting"] & 255 if "HumiditySetting" in status else 70

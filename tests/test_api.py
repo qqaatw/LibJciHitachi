@@ -422,6 +422,105 @@ class TestAWSAPI:
                 "target_temp", device_name=MOCK_DEVICE_AC, status_value=25
             )
 
+    def test_get_status_precise_temp_injection(self, fixture_aws_mock_api):
+        api = fixture_aws_mock_api
+        # Legacy AC without precise temperature support must not get max/min_temp_precise
+        legacy_statuses = api.get_status(MOCK_DEVICE_AC)
+        assert "max_temp_precise" not in legacy_statuses[MOCK_DEVICE_AC].status
+        assert "min_temp_precise" not in legacy_statuses[MOCK_DEVICE_AC].status
+        legacy_statuses_compat = api.get_status(MOCK_DEVICE_AC, legacy=True)
+        assert "max_temp_precise" not in legacy_statuses_compat[MOCK_DEVICE_AC].status
+        assert "min_temp_precise" not in legacy_statuses_compat[MOCK_DEVICE_AC].status
+
+        # Precise-capable AC (RAS-28HQP1) gets max_temp_precise / min_temp_precise injected
+        ac_thing = api.things[MOCK_DEVICE_AC]
+        ac_thing.status_code = JciHitachiAWSStatus(
+            {
+                "DeviceType": 1,
+                "FanSpeed": 4,
+                "TemperatureSetting": 25,
+                "TemperatureSettingPrecise": 51,
+                "IndoorTemperaturePrecise": 48,
+                "IndoorHumidity": 47,
+            }
+        )
+        ac_thing.support_code = JciHitachiAWSStatusSupport(
+            {
+                "DeviceType": 1,
+                "Model": "RAS-28HQP1",
+                "FirmwareVersion": "6.0.035",
+                "FanSpeed": 31,
+                "TemperatureSetting": 4128,
+                "TemperatureSettingPrecise": 8256,
+            }
+        )
+
+        precise_statuses = api.get_status(MOCK_DEVICE_AC)
+        assert precise_statuses[MOCK_DEVICE_AC].max_temp_precise == 64
+        assert precise_statuses[MOCK_DEVICE_AC].min_temp_precise == 32
+        assert precise_statuses[MOCK_DEVICE_AC].status["max_temp_precise"] == 64
+        assert precise_statuses[MOCK_DEVICE_AC].status["min_temp_precise"] == 32
+
+        precise_statuses_compat = api.get_status(MOCK_DEVICE_AC, legacy=True)
+        assert precise_statuses_compat[MOCK_DEVICE_AC].max_temp_precise == 64
+        assert precise_statuses_compat[MOCK_DEVICE_AC].min_temp_precise == 32
+
+    def test_set_status_temperature_setting_precise(
+        self, fixture_aws_mock_api, fixture_aws_identity
+    ):
+        api = fixture_aws_mock_api
+        api._aws_identity = fixture_aws_identity
+        thing_name = api.things[MOCK_DEVICE_AC].thing_name
+
+        with patch.object(api, "_mqtt") as mock_mqtt:
+            mock_mqtt.publish.return_value = None
+            mock_mqtt.execute.return_value = [[], [], [], [thing_name]]
+            mock_mqtt.mqtt_events.mqtt_error_event.is_set.return_value = False
+            mock_mqtt.mqtt_events.device_control.get.return_value = {
+                "TemperatureSettingPrecise": 51
+            }
+
+            # Legacy AC without TemperatureSettingPrecise support rejects control
+            assert not api.set_status(
+                "TemperatureSettingPrecise",
+                device_name=MOCK_DEVICE_AC,
+                status_value=51,
+            )
+            mock_mqtt.publish.assert_not_called()
+
+            # Precise-capable AC accepts in-range value and rejects out-of-range values
+            api.things[MOCK_DEVICE_AC].support_code = JciHitachiAWSStatusSupport(
+                {
+                    "DeviceType": 1,
+                    "Model": "RAS-50HQP1",
+                    "FirmwareVersion": "6.0.035",
+                    "TemperatureSetting": 4128,
+                    "TemperatureSettingPrecise": 8256,
+                }
+            )
+
+            assert not api.set_status(
+                "TemperatureSettingPrecise",
+                device_name=MOCK_DEVICE_AC,
+                status_value=31,
+            )
+            assert not api.set_status(
+                "TemperatureSettingPrecise",
+                device_name=MOCK_DEVICE_AC,
+                status_value=65,
+            )
+            mock_mqtt.publish.assert_not_called()
+
+            assert api.set_status(
+                "TemperatureSettingPrecise",
+                device_name=MOCK_DEVICE_AC,
+                status_value=51,
+            )
+            assert (
+                api.things[MOCK_DEVICE_AC].status_code.TemperatureSettingPrecise == 51
+            )
+            mock_mqtt.publish.assert_called_once()
+
     def test_refresh_monthly_data(self, fixture_aws_mock_api):
         api = fixture_aws_mock_api
         with patch(

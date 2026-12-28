@@ -362,7 +362,30 @@ class TestModel:
         assert support.min_temp_precise == "unsupported"
         assert support.max_temp_precise == "unsupported"
 
+    def test_ac_support_invalid_precise_temp_values_and_error(self):
+        invalid_payloads = [
+            {"DeviceType": 1, "TemperatureSettingPrecise": 0, "Error": 0},
+            {"DeviceType": 1, "TemperatureSettingPrecise": None, "Error": 0},
+            {"DeviceType": 1, "TemperatureSettingPrecise": True, "Error": 0},
+            {"DeviceType": 1, "TemperatureSettingPrecise": False, "Error": 0},
+            {"DeviceType": 1, "TemperatureSettingPrecise": "8256", "Error": 0},
+            {"DeviceType": 1, "TemperatureSettingPrecise": 8256.0, "Error": 0},
+            {
+                "DeviceType": 1,
+                "TemperatureSettingPrecise": (65 << 8) | 32,
+                "Error": 0,
+            },
+            {"DeviceType": 1, "TemperatureSettingPrecise": 8256, "Error": 1},
+        ]
+        for raw_ac_support in invalid_payloads:
+            support = JciHitachiAWSStatusSupport(raw_ac_support)
+            assert "min_temp_precise" not in support.status
+            assert "max_temp_precise" not in support.status
+            assert support.min_temp_precise == "unsupported"
+            assert support.max_temp_precise == "unsupported"
+
     def test_str2id_temperature_setting_precise(self):
+        JciHitachiAWSStatus.str2id.cache_clear()
         precise_support = JciHitachiAWSStatusSupport(
             {
                 "DeviceType": 1,
