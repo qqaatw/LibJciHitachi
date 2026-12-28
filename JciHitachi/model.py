@@ -1610,10 +1610,25 @@ STATUS_DICT = {
             "is_numeric": True,
             "legacy_name": "target_temp",
         },
+        "TemperatureSettingPrecise": {
+            "controllable": True,
+            "is_numeric": True,
+            "legacy_name": None,
+        },
         "IndoorTemperature": {
             "controllable": False,
             "is_numeric": True,
             "legacy_name": "indoor_temp",
+        },
+        "IndoorTemperaturePrecise": {
+            "controllable": False,
+            "is_numeric": True,
+            "legacy_name": None,
+        },
+        "IndoorHumidity": {
+            "controllable": False,
+            "is_numeric": True,
+            "legacy_name": None,
         },
         "SleepModeRemainingTime": {
             "controllable": True,
@@ -1731,6 +1746,16 @@ STATUS_DICT = {
             "controllable": False,
             "is_numeric": True,
             "legacy_name": "min_temp",
+        },
+        "max_temp_precise": {
+            "controllable": False,
+            "is_numeric": True,
+            "legacy_name": None,
+        },
+        "min_temp_precise": {
+            "controllable": False,
+            "is_numeric": True,
+            "legacy_name": None,
         },
         "Panel": {
             "controllable": True,
@@ -2141,7 +2166,7 @@ class JciHitachiAWSStatus:
         return JciHitachiAWSStatus(status, legacy=True)
 
     @staticmethod
-    @lru_cache
+    @lru_cache(typed=True)
     def str2id(
         device_type: str,
         status_name: str,
@@ -2166,16 +2191,19 @@ class JciHitachiAWSStatus:
         # Value check
         if is_valid:
             if status_str_value is not None:
-                str2id_dict = {
-                    value: key
-                    for key, value in STATUS_DICT[device_type][status_name][
-                        "id2str"
-                    ].items()
-                }
-                if status_str_value in str2id_dict:
-                    status_value = str2id_dict[status_str_value]
-                else:
+                if STATUS_DICT[device_type][status_name]["is_numeric"]:
                     is_valid = False
+                else:
+                    str2id_dict = {
+                        value: key
+                        for key, value in STATUS_DICT[device_type][status_name][
+                            "id2str"
+                        ].items()
+                    }
+                    if status_str_value in str2id_dict:
+                        status_value = str2id_dict[status_str_value]
+                    else:
+                        is_valid = False
             else:
                 if (
                     not STATUS_DICT[device_type][status_name]["is_numeric"]
@@ -2183,10 +2211,27 @@ class JciHitachiAWSStatus:
                     not in STATUS_DICT[device_type][status_name]["id2str"]
                 ):
                     is_valid = False
+                elif status_name == "TemperatureSettingPrecise" and (
+                    isinstance(status_value, bool) or not isinstance(status_value, int)
+                ):
+                    is_valid = False
 
         # if support_code is specified, we check whether the given status value is valid for the device
         if is_valid and support_code is not None:
-            if STATUS_DICT[device_type][status_name]["is_numeric"]:
+            if status_name == "TemperatureSettingPrecise":
+                min_temp_precise = support_code.min_temp_precise
+                max_temp_precise = support_code.max_temp_precise
+                if (
+                    isinstance(min_temp_precise, int)
+                    and not isinstance(min_temp_precise, bool)
+                    and isinstance(max_temp_precise, int)
+                    and not isinstance(max_temp_precise, bool)
+                ):
+                    if not (min_temp_precise <= status_value <= max_temp_precise):
+                        is_valid = False
+                else:
+                    is_valid = False
+            elif STATUS_DICT[device_type][status_name]["is_numeric"]:
                 if status_value > support_code.status[status_name]:
                     is_valid = False
             else:
@@ -2247,6 +2292,11 @@ class JciHitachiAWSStatusSupport:
                 if "TemperatureSetting" in status
                 else 16
             )
+            if "TemperatureSettingPrecise" in status:
+                status["max_temp_precise"] = status["TemperatureSettingPrecise"] & 255
+                status["min_temp_precise"] = (
+                    status["TemperatureSettingPrecise"] >> 8 & 255
+                )
         elif status["DeviceType"] == "DH":
             status["max_humidity"] = (
                 status["HumiditySetting"] & 255 if "HumiditySetting" in status else 70

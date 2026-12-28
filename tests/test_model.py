@@ -280,3 +280,166 @@ class TestModel:
             "AC", "FanSpeed", 6, support_code=support
         )
         assert is_valid == False
+
+    def test_ac_precise_temp_and_humidity_status(self):
+        assert STATUS_DICT["AC"]["TemperatureSettingPrecise"] == {
+            "controllable": True,
+            "is_numeric": True,
+            "legacy_name": None,
+        }
+        assert STATUS_DICT["AC"]["IndoorTemperaturePrecise"] == {
+            "controllable": False,
+            "is_numeric": True,
+            "legacy_name": None,
+        }
+        assert STATUS_DICT["AC"]["IndoorHumidity"] == {
+            "controllable": False,
+            "is_numeric": True,
+            "legacy_name": None,
+        }
+        assert STATUS_DICT["AC"]["max_temp_precise"] == {
+            "controllable": False,
+            "is_numeric": True,
+            "legacy_name": None,
+        }
+        assert STATUS_DICT["AC"]["min_temp_precise"] == {
+            "controllable": False,
+            "is_numeric": True,
+            "legacy_name": None,
+        }
+
+        raw_ac_status = {
+            "DeviceType": 1,
+            "Switch": 1,
+            "Mode": 0,
+            "FanSpeed": 0,
+            "TemperatureSetting": 25,
+            "TemperatureSettingPrecise": 51,
+            "IndoorTemperature": 24,
+            "IndoorTemperaturePrecise": 48,
+            "IndoorHumidity": 47,
+            "Error": 0,
+            "RequestTimestamp": 1700000000,
+            "Timestamp": 1700000001,
+        }
+        status = JciHitachiAWSStatus(raw_ac_status)
+        assert status.TemperatureSettingPrecise == 51
+        assert status.IndoorTemperaturePrecise == 48
+        assert status.IndoorHumidity == 47
+        assert status.status["TemperatureSettingPrecise"] == 51
+        assert status.status["IndoorTemperaturePrecise"] == 48
+        assert status.status["IndoorHumidity"] == 47
+        assert status.legacy_status.TemperatureSettingPrecise == 51
+        assert status.legacy_status.IndoorTemperaturePrecise == 48
+        assert status.legacy_status.IndoorHumidity == 47
+
+    def test_ac_precise_temp_support_parsing(self):
+        raw_ac_support = {
+            "DeviceType": 1,
+            "Model": "RAS-28HQP1",
+            "TemperatureSetting": 4128,
+            "TemperatureSettingPrecise": 8256,
+            "IndoorTemperaturePrecise": 100,
+            "IndoorHumidity": 100,
+            "Error": 0,
+        }
+        support = JciHitachiAWSStatusSupport(raw_ac_support)
+        assert support.min_temp_precise == 32
+        assert support.max_temp_precise == 64
+        assert support.status["min_temp_precise"] == 32
+        assert support.status["max_temp_precise"] == 64
+
+    def test_ac_support_without_precise_temp_has_no_fake_defaults(self):
+        raw_ac_support = {
+            "DeviceType": 1,
+            "Model": "RAD-90NF",
+            "TemperatureSetting": 4128,
+            "Error": 0,
+        }
+        support = JciHitachiAWSStatusSupport(raw_ac_support)
+        assert "min_temp_precise" not in support.status
+        assert "max_temp_precise" not in support.status
+        assert support.min_temp_precise == "unsupported"
+        assert support.max_temp_precise == "unsupported"
+
+    def test_str2id_temperature_setting_precise(self):
+        precise_support = JciHitachiAWSStatusSupport(
+            {
+                "DeviceType": 1,
+                "Model": "RAS-50HQP1",
+                "TemperatureSetting": 4128,
+                "TemperatureSettingPrecise": 8256,
+                "Error": 0,
+            }
+        )
+        legacy_support = JciHitachiAWSStatusSupport(
+            {
+                "DeviceType": 1,
+                "Model": "RAD-90NF",
+                "TemperatureSetting": 4128,
+                "Error": 0,
+            }
+        )
+
+        # Valid values including boundaries (16.0C=32 .. 32.0C=64, 25.0C=50, 25.5C=51)
+        for valid_val in (32, 50, 51, 64):
+            is_valid, status_name, status_value = JciHitachiAWSStatus.str2id(
+                "AC",
+                "TemperatureSettingPrecise",
+                valid_val,
+                support_code=precise_support,
+            )
+            assert is_valid is True
+            assert status_name == "TemperatureSettingPrecise"
+            assert status_value == valid_val
+
+        # Out-of-range values
+        for invalid_val in (31, 65):
+            is_valid, _, _ = JciHitachiAWSStatus.str2id(
+                "AC",
+                "TemperatureSettingPrecise",
+                invalid_val,
+                support_code=precise_support,
+            )
+            assert is_valid is False
+
+        # Non-int and bool values must be rejected (including 50.0 after 50 is cached)
+        for bad_type_val in (25.5, 50.0, True, False, "51"):
+            is_valid, _, _ = JciHitachiAWSStatus.str2id(
+                "AC",
+                "TemperatureSettingPrecise",
+                bad_type_val,
+                support_code=precise_support,
+            )
+            assert is_valid is False
+
+            is_valid_no_support, _, _ = JciHitachiAWSStatus.str2id(
+                "AC", "TemperatureSettingPrecise", bad_type_val
+            )
+            assert is_valid_no_support is False
+
+        # String value via status_str_value must be rejected
+        is_valid, _, _ = JciHitachiAWSStatus.str2id(
+            "AC",
+            "TemperatureSettingPrecise",
+            status_str_value="51",
+            support_code=precise_support,
+        )
+        assert is_valid is False
+
+        # Valid int without support_code
+        is_valid, status_name, status_value = JciHitachiAWSStatus.str2id(
+            "AC", "TemperatureSettingPrecise", 51
+        )
+        assert is_valid is True
+        assert status_name == "TemperatureSettingPrecise"
+        assert status_value == 51
+
+        # Device without precise temperature support must reject cleanly
+        is_valid, _, _ = JciHitachiAWSStatus.str2id(
+            "AC",
+            "TemperatureSettingPrecise",
+            51,
+            support_code=legacy_support,
+        )
+        assert is_valid is False
