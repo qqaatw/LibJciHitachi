@@ -88,6 +88,47 @@ class TestJciHitachiAWSMqttConnection:
         assert mqtt._mqtt_events.mqtt_error == "JSONDecodeError"
         assert mqtt._mqtt_events.mqtt_error_event.is_set()
 
+    def test_on_publish_unsolicited_responses_for_unregistered_thing(
+        self, fixture_aws_mock_mqtt_connection
+    ):
+        mqtt = fixture_aws_mock_mqtt_connection
+        thing_name = (
+            f"ap-northeast-1:8916b515-8394-4ccd-95b8-4f553c13dafa_{MOCK_GATEWAY_MAC}"
+        )
+        prefix = f"{thing_name.split('_')[0]}/{thing_name}"
+
+        # Unsolicited status/response should not raise KeyError
+        assert thing_name not in mqtt._mqtt_events.device_status_event
+        mqtt._on_publish(
+            f"{prefix}/status/response", b'{"DeviceType": 1}', None, None, None
+        )
+        assert isinstance(
+            mqtt._mqtt_events.device_status[thing_name], JciHitachiAWSStatus
+        )
+        assert thing_name not in mqtt._mqtt_events.device_status_event
+
+        # Unsolicited registration/response should not raise KeyError
+        assert thing_name not in mqtt._mqtt_events.device_support_event
+        mqtt._on_publish(
+            f"{prefix}/registration/response", b'{"DeviceType": 1}', None, None, None
+        )
+        assert isinstance(
+            mqtt._mqtt_events.device_support[thing_name], JciHitachiAWSStatusSupport
+        )
+        assert thing_name not in mqtt._mqtt_events.device_support_event
+
+        # Unsolicited control/response should not raise KeyError or populate device_control
+        assert thing_name not in mqtt._mqtt_events.device_control_event
+        mqtt._on_publish(
+            f"{prefix}/control/response",
+            b'{"DeviceType": 1, "Switch": 1}',
+            None,
+            None,
+            None,
+        )
+        assert thing_name not in mqtt._mqtt_events.device_control
+        assert thing_name not in mqtt._mqtt_events.device_control_event
+
     def test_on_get_named_shadow_accepted_callback(
         self, fixture_aws_mock_mqtt_connection
     ):

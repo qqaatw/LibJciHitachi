@@ -1255,6 +1255,16 @@ class JciHitachiAWSAPI:
             if thing.type == "AC":
                 statuses[name]._status["max_temp"] = thing.support_code.max_temp
                 statuses[name]._status["min_temp"] = thing.support_code.min_temp
+                if (
+                    "max_temp_precise" in thing.support_code.status
+                    and "min_temp_precise" in thing.support_code.status
+                ):
+                    statuses[name]._status["max_temp_precise"] = (
+                        thing.support_code.status["max_temp_precise"]
+                    )
+                    statuses[name]._status["min_temp_precise"] = (
+                        thing.support_code.status["min_temp_precise"]
+                    )
             elif thing.type == "DH":
                 statuses[name]._status["max_humidity"] = thing.support_code.max_humidity
                 statuses[name]._status["min_humidity"] = thing.support_code.min_humidity
